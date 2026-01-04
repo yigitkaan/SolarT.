@@ -146,10 +146,28 @@ export interface OfferListResponse {
     total_pages: number;
 }
 
+// ----------------------------------------------------------------------------
+// Helper: Parse locale-specific numbers (handles comma as decimal separator)
+// ----------------------------------------------------------------------------
+
+function parseLocaleNumber(value: number | string | undefined): number {
+    if (value === undefined || value === null || value === '') {
+        return 0;
+    }
+    if (typeof value === 'number') {
+        return value;
+    }
+    // Replace comma with dot for locales that use comma as decimal separator
+    const normalized = String(value).replace(',', '.');
+    const parsed = parseFloat(normalized);
+    return isNaN(parsed) ? 0 : parsed;
+}
+
 export const offerApi = {
     // Create a new offer (from wizard)
     createOffer: async (data: OfferFormData): Promise<CreateOfferResponse> => {
         // Transform frontend form data to backend API format
+        // Parse numbers to handle locale-specific comma decimals
         const payload = {
             // Location
             city: data.city,
@@ -159,20 +177,20 @@ export const offerApi = {
             latitude: data.location?.lat,
             longitude: data.location?.lng,
 
-            // Property
-            offer_type: data.offerType,
-            house_type: data.houseType,
-            roof_type: data.roofType,
-            roof_area: data.roofArea,
-            roof_slope: data.roofSlope,
+            // Property (ensure enums are lowercase)
+            offer_type: String(data.offerType).toLowerCase(),
+            house_type: String(data.houseType).toLowerCase(),
+            roof_type: String(data.roofType).toLowerCase(),
+            roof_area: parseLocaleNumber(data.roofArea),
+            roof_slope: parseLocaleNumber(data.roofSlope),
             roof_facade: data.roofFacade,
             shadow_elements: data.shadowElements,
 
-            // Energy
-            subscription_type: data.subscriptionType,
-            last_invoice: data.lastInvoice,
-            last_consumption_amount: data.lastConsumptionAmount,
-            policy_power: data.policyPower,
+            // Energy (parse numbers for locale support)
+            subscription_type: String(data.subscriptionType).toLowerCase(),
+            last_invoice: parseLocaleNumber(data.lastInvoice),
+            last_consumption_amount: parseLocaleNumber(data.lastConsumptionAmount),
+            policy_power: parseLocaleNumber(data.policyPower),
             grid_availability: data.gridAvailability,
 
             // Contact

@@ -3,8 +3,8 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Stepper, Step } from '@/components/ui/stepper';
-import { useOfferStore } from '@/store/useOfferStore';
-import { offerApi, ApiError } from '@/lib/api';
+import { useOfferStore, OfferFormData } from '@/store/useOfferStore';
+import { apiClient, ApiError } from '@/lib/api';
 import { LocationStep } from './steps/location-step';
 import { PropertyStep } from './steps/property-step';
 import { EnergyStep } from './steps/energy-step';
@@ -25,6 +25,34 @@ const STEPS: Step[] = [
 ];
 
 // ----------------------------------------------------------------------------
+// Helper: Parse locale numbers (comma as decimal separator)
+// ----------------------------------------------------------------------------
+
+function parseLocaleNumber(value: number | string | undefined): number {
+    if (value === undefined || value === null || value === '') {
+        return 0;
+    }
+    if (typeof value === 'number') {
+        return value;
+    }
+    const normalized = String(value).replace(',', '.');
+    const parsed = parseFloat(normalized);
+    return isNaN(parsed) ? 0 : parsed;
+}
+
+// ----------------------------------------------------------------------------
+// Contact Data Interface (passed from ContactStep)
+// ----------------------------------------------------------------------------
+
+export interface ContactSubmitData {
+    name: string;
+    surname: string;
+    email: string;
+    phone: string;
+    notes: string;
+}
+
+// ----------------------------------------------------------------------------
 // Component
 // ----------------------------------------------------------------------------
 
@@ -39,6 +67,7 @@ export function OfferWizard() {
         setSubmitting,
         setSubmitError,
         resetForm,
+        updateMultipleFields,
     } = useOfferStore();
 
     const [isComplete, setIsComplete] = useState(false);
@@ -46,37 +75,95 @@ export function OfferWizard() {
     const [estimatedSize, setEstimatedSize] = useState<number | null>(null);
     const [estimatedProduction, setEstimatedProduction] = useState<number | null>(null);
 
-    // Handle final submission
-    const handleSubmit = useCallback(async () => {
-        setSubmitting(true);
-        setSubmitError(null);
+    // Handle final submission - receives contact data directly to avoid race condition
+    const handleSubmit = useCallback(
+        async (contactData: ContactSubmitData) => {
+            setSubmitting(true);
+            setSubmitError(null);
 
-        try {
-            // Call the backend API
-            const response = await offerApi.createOffer(formData);
+            try {
+                // Build payload LOCALLY from store snapshot + passed contact data
+                // This avoids the race condition where store isn't updated yet
+                const payload = {
+                    // Location (from store - already saved in previous steps)
+                    city: formData.city,
+                    district: formData.district,
+                    neighborhood: formData.neighborhood || undefined,
+                    address: formData.address,
+                    latitude: formData.location?.lat,
+                    longitude: formData.location?.lng,
 
-            // Set the offer ID and estimates from response
-            setOfferId(response.offer.id);
-            setEstimatedSize(response.offer.estimated_system_size || null);
-            setEstimatedProduction(response.offer.estimated_production || null);
-            setIsComplete(true);
+                    // Property (from store - already saved)
+                    offer_type: String(formData.offerType).toLowerCase(),
+                    house_type: String(formData.houseType).toLowerCase(),
+                    roof_type: String(formData.roofType).toLowerCase(),
+                    roof_area: parseLocaleNumber(formData.roofArea),
+                    roof_slope: parseLocaleNumber(formData.roofSlope),
+                    roof_facade: formData.roofFacade,
+                    shadow_elements: formData.shadowElements,
 
-            // Clear the draft from localStorage
-            resetForm();
-        } catch (error: unknown) {
-            console.error('Submit error:', error);
+                    // Energy (from store - already saved)
+                    subscription_type: String(formData.subscriptionType).toLowerCase(),
+                    last_invoice: parseLocaleNumber(formData.lastInvoice),
+                    last_consumption_amount: parseLocaleNumber(formData.lastConsumptionAmount),
+                    policy_power: parseLocaleNumber(formData.policyPower),
+                    grid_availability: formData.gridAvailability,
 
-            if (error && typeof error === 'object' && 'response' in error) {
-                const axiosError = error as { response?: { data?: ApiError } };
-                const apiError = axiosError.response?.data;
-                setSubmitError(apiError?.error || 'Failed to submit your request. Please try again.');
-            } else {
-                setSubmitError('Unable to connect to server. Please check your internet connection.');
+                    // Contact - PASSED DIRECTLY to avoid race condition
+                    name: contactData.name,
+                    surname: contactData.surname,
+                    email: contactData.email,
+                    phone: contactData.phone,
+                    notes: contactData.notes || undefined,
+                };
+
+                // Also update store for UI state (parallel, non-blocking)
+                updateMultipleFields({
+                    name: contactData.name,
+                    surname: contactData.surname,
+                    email: contactData.email,
+                    phone: contactData.phone,
+                    notes: contactData.notes,
+                });
+
+                // Send request with locally-built payload
+                const response = await apiClient.post<{
+                    message: string;
+                    offer: {
+                        id: string;
+                        estimated_system_size?: number;
+                        estimated_production?: number;
+                    };
+                }>('/api/v1/offers', payload);
+
+                // Set success state
+                setOfferId(response.data.offer.id);
+                setEstimatedSize(response.data.offer.estimated_system_size || null);
+                setEstimatedProduction(response.data.offer.estimated_production || null);
+                setIsComplete(true);
+
+                // Clear the draft from localStorage
+                resetForm();
+            } catch (error: unknown) {
+                console.error('Submit error:', error);
+
+                if (error && typeof error === 'object' && 'response' in error) {
+                    const axiosError = error as { response?: { data?: ApiError } };
+                    const apiError = axiosError.response?.data;
+                    setSubmitError(
+                        apiError?.error || 'Failed to submit your request. Please try again.'
+                    );
+                } else {
+                    setSubmitError(
+                        'Unable to connect to server. Please check your internet connection.'
+                    );
+                }
+            } finally {
+                setSubmitting(false);
             }
-        } finally {
-            setSubmitting(false);
-        }
-    }, [formData, setSubmitting, setSubmitError, resetForm]);
+        },
+        [formData, setSubmitting, setSubmitError, resetForm, updateMultipleFields]
+    );
 
     // Navigate to step (for stepper click navigation)
     const handleStepClick = useCallback(
@@ -128,7 +215,9 @@ export function OfferWizard() {
                                 {estimatedProduction && (
                                     <div>
                                         <p className="text-gray-500">Annual Production</p>
-                                        <p className="font-semibold text-gray-900">{estimatedProduction.toLocaleString()} kWh</p>
+                                        <p className="font-semibold text-gray-900">
+                                            {estimatedProduction.toLocaleString()} kWh
+                                        </p>
                                     </div>
                                 )}
                             </div>

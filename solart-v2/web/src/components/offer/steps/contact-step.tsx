@@ -30,13 +30,15 @@ type ContactFormData = z.infer<typeof contactSchema>;
 // Component
 // ----------------------------------------------------------------------------
 
+import { ContactSubmitData } from '../offer-wizard';
+
 interface ContactStepProps {
     onPrev: () => void;
-    onSubmit: () => Promise<void>;
+    onSubmit: (data: ContactSubmitData) => Promise<void>;
 }
 
 export function ContactStep({ onPrev, onSubmit }: ContactStepProps) {
-    const { formData, updateMultipleFields, isSubmitting } = useOfferStore();
+    const { formData, isSubmitting } = useOfferStore();
     const { user, isAuthenticated } = useAuthStore();
 
     const {
@@ -74,15 +76,15 @@ export function ContactStep({ onPrev, onSubmit }: ContactStepProps) {
         }
     }, [isAuthenticated, user, formData, setValue]);
 
+    // Pass contact data DIRECTLY to onSubmit to avoid race condition
     const handleFormSubmit = async (data: ContactFormData) => {
-        updateMultipleFields({
+        await onSubmit({
             name: data.name,
             surname: data.surname,
             email: data.email,
             phone: data.phone,
             notes: data.notes || '',
         });
-        await onSubmit();
     };
 
     return (

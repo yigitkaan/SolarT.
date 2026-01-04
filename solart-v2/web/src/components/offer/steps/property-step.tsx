@@ -8,20 +8,28 @@ import { useOfferStore, OfferType, HouseType, RoofType } from '@/store/useOfferS
 import { cn } from '@/lib/utils';
 
 // ----------------------------------------------------------------------------
-// Validation Schema
+// Validation Schema (string inputs for locale-friendly decimals)
 // ----------------------------------------------------------------------------
 
 const propertySchema = z.object({
     offerType: z.enum(['residential', 'commercial', 'agricultural', 'industrial']),
     houseType: z.enum(['apartment', 'villa', 'detached', 'commercial_building', 'factory', 'farm']),
     roofType: z.enum(['flat', 'sloped', 'metal', 'tile', 'concrete']),
-    roofArea: z.coerce.number().min(10, 'Minimum roof area is 10 m²').max(10000, 'Maximum roof area is 10,000 m²'),
-    roofSlope: z.coerce.number().min(0).max(60),
+    roofArea: z.string().min(1, 'Roof area is required'),
+    roofSlope: z.string().optional(),
     roofFacade: z.string().min(1, 'Please select roof orientation'),
     shadowElements: z.array(z.string()).optional(),
 });
 
 type PropertyFormData = z.infer<typeof propertySchema>;
+
+// Helper to parse locale numbers
+const parseLocaleNumber = (value: string | undefined): number => {
+    if (!value || value.trim() === '') return 0;
+    const normalized = value.replace(',', '.');
+    const parsed = parseFloat(normalized);
+    return isNaN(parsed) ? 0 : parsed;
+};
 
 // ----------------------------------------------------------------------------
 // Options
@@ -86,8 +94,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
             offerType: formData.offerType,
             houseType: formData.houseType,
             roofType: formData.roofType,
-            roofArea: formData.roofArea || undefined,
-            roofSlope: formData.roofSlope,
+            roofArea: formData.roofArea ? String(formData.roofArea) : '',
+            roofSlope: formData.roofSlope ? String(formData.roofSlope) : '15',
             roofFacade: formData.roofFacade,
             shadowElements: formData.shadowElements,
         },
@@ -117,8 +125,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
             offerType: data.offerType,
             houseType: data.houseType,
             roofType: data.roofType,
-            roofArea: data.roofArea,
-            roofSlope: data.roofSlope,
+            roofArea: parseLocaleNumber(data.roofArea),
+            roofSlope: parseLocaleNumber(data.roofSlope),
             roofFacade: data.roofFacade,
             shadowElements: data.shadowElements || [],
         });
@@ -150,8 +158,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                             className={cn(
                                 'flex flex-col items-center justify-center p-4 border rounded-lg cursor-pointer transition-all',
                                 selectedOfferType === type.value
-                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                                    : 'border-gray-200 hover:border-gray-300'
+                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-200'
+                                    : 'border-gray-200 hover:border-gray-300 bg-white text-gray-700'
                             )}
                         >
                             <input
@@ -202,8 +210,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                             className={cn(
                                 'flex flex-col items-center justify-center p-3 border rounded-lg cursor-pointer transition-all',
                                 selectedRoofType === type.value
-                                    ? 'border-emerald-500 bg-emerald-50'
-                                    : 'border-gray-200 hover:border-gray-300'
+                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-200'
+                                    : 'border-gray-200 hover:border-gray-300 bg-white text-gray-700'
                             )}
                         >
                             <input
@@ -219,7 +227,7 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                 </div>
             </div>
 
-            {/* Roof Area & Slope */}
+            {/* Roof Area & Slope - TEXT INPUTS */}
             <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                     <label htmlFor="roofArea" className="block text-sm font-medium text-gray-700">
@@ -228,9 +236,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                     </label>
                     <input
                         id="roofArea"
-                        type="number"
-                        min={10}
-                        max={10000}
+                        type="text"
+                        inputMode="decimal"
                         {...register('roofArea')}
                         className={cn(
                             'block w-full px-4 py-3 border rounded-lg shadow-sm',
@@ -238,7 +245,7 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                             'focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500',
                             errors.roofArea ? 'border-red-300' : 'border-gray-300'
                         )}
-                        placeholder="e.g. 100"
+                        placeholder="e.g. 100 or 100,5"
                     />
                     {errors.roofArea && (
                         <p className="text-sm text-red-600">{errors.roofArea.message}</p>
@@ -250,9 +257,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                     </label>
                     <input
                         id="roofSlope"
-                        type="number"
-                        min={0}
-                        max={60}
+                        type="text"
+                        inputMode="decimal"
                         {...register('roofSlope')}
                         className={cn(
                             'block w-full px-4 py-3 border rounded-lg shadow-sm',
@@ -273,23 +279,19 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                 </label>
                 <div className="flex flex-wrap gap-2">
                     {facadeOptions.map((dir) => (
-                        <label
+                        <button
                             key={dir}
+                            type="button"
+                            onClick={() => setValue('roofFacade', dir)}
                             className={cn(
                                 'flex items-center justify-center w-12 h-12 border rounded-full cursor-pointer transition-all',
                                 selectedFacade === dir
-                                    ? 'border-emerald-500 bg-emerald-500 text-white'
-                                    : 'border-gray-300 hover:border-emerald-400'
+                                    ? 'border-emerald-500 bg-emerald-500 text-white ring-2 ring-emerald-200'
+                                    : 'border-gray-300 hover:border-emerald-400 bg-white text-gray-700'
                             )}
                         >
-                            <input
-                                type="radio"
-                                value={dir}
-                                {...register('roofFacade')}
-                                className="sr-only"
-                            />
                             <span className="text-sm font-semibold">{dir}</span>
-                        </label>
+                        </button>
                     ))}
                 </div>
                 {errors.roofFacade && (
@@ -300,6 +302,9 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                     South-facing roofs receive the most sunlight in Turkey
                 </p>
             </div>
+
+            {/* Hidden input for form registration */}
+            <input type="hidden" {...register('roofFacade')} />
 
             {/* Shadow Elements */}
             <div className="space-y-3">
@@ -316,8 +321,8 @@ export function PropertyStep({ onNext, onPrev }: PropertyStepProps) {
                             className={cn(
                                 'px-3 py-2 text-sm border rounded-full transition-all',
                                 selectedShadows.includes(shadow)
-                                    ? 'border-orange-500 bg-orange-50 text-orange-700'
-                                    : 'border-gray-300 hover:border-gray-400'
+                                    ? 'border-orange-500 bg-orange-50 text-orange-700 ring-1 ring-orange-200'
+                                    : 'border-gray-300 hover:border-gray-400 bg-white text-gray-700'
                             )}
                         >
                             {shadow}

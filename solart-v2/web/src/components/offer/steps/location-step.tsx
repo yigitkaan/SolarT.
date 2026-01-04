@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { MapPin, Building, Home } from 'lucide-react';
 import { useOfferStore } from '@/store/useOfferStore';
 import { cn } from '@/lib/utils';
+import { getCities, getDistrictsForCity } from '@/lib/turkey-data';
+import { useMemo } from 'react';
 
 // ----------------------------------------------------------------------------
 // Validation Schema
@@ -21,30 +23,6 @@ const locationSchema = z.object({
 type LocationFormData = z.infer<typeof locationSchema>;
 
 // ----------------------------------------------------------------------------
-// Sample Data (Replace with API call)
-// ----------------------------------------------------------------------------
-
-const cities = [
-    'Istanbul',
-    'Ankara',
-    'Izmir',
-    'Bursa',
-    'Antalya',
-    'Adana',
-    'Konya',
-    'Gaziantep',
-    'Mersin',
-    'Kayseri',
-];
-
-const districtsByCity: Record<string, string[]> = {
-    Istanbul: ['Kadikoy', 'Besiktas', 'Uskudar', 'Sisli', 'Bakirkoy', 'Maltepe', 'Kartal'],
-    Ankara: ['Cankaya', 'Kecioren', 'Mamak', 'Yenimahalle', 'Etimesgut'],
-    Izmir: ['Konak', 'Karsiyaka', 'Bornova', 'Buca', 'Alsancak'],
-    // Add more as needed
-};
-
-// ----------------------------------------------------------------------------
 // Component
 // ----------------------------------------------------------------------------
 
@@ -55,10 +33,14 @@ interface LocationStepProps {
 export function LocationStep({ onNext }: LocationStepProps) {
     const { formData, updateMultipleFields } = useOfferStore();
 
+    // Get all cities from Turkey data
+    const cities = useMemo(() => getCities(), []);
+
     const {
         register,
         handleSubmit,
         watch,
+        setValue,
         formState: { errors },
     } = useForm<LocationFormData>({
         resolver: zodResolver(locationSchema),
@@ -71,7 +53,19 @@ export function LocationStep({ onNext }: LocationStepProps) {
     });
 
     const selectedCity = watch('city');
-    const districts = districtsByCity[selectedCity] || [];
+
+    // Get districts for the selected city
+    const districts = useMemo(() => {
+        if (!selectedCity) return [];
+        return getDistrictsForCity(selectedCity);
+    }, [selectedCity]);
+
+    // Reset district when city changes
+    const handleCityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const newCity = e.target.value;
+        setValue('city', newCity);
+        setValue('district', ''); // Reset district when city changes
+    };
 
     const onSubmit = (data: LocationFormData) => {
         updateMultipleFields({
@@ -106,6 +100,7 @@ export function LocationStep({ onNext }: LocationStepProps) {
                     <select
                         id="city"
                         {...register('city')}
+                        onChange={handleCityChange}
                         className={cn(
                             'block w-full pl-10 pr-4 py-3 border rounded-lg shadow-sm appearance-none',
                             'text-gray-900 bg-white',
@@ -125,6 +120,7 @@ export function LocationStep({ onNext }: LocationStepProps) {
                 {errors.city && (
                     <p className="text-sm text-red-600">{errors.city.message}</p>
                 )}
+                <p className="text-xs text-gray-500">All 81 provinces of Turkey</p>
             </div>
 
             {/* District Selection */}
@@ -137,7 +133,7 @@ export function LocationStep({ onNext }: LocationStepProps) {
                     <select
                         id="district"
                         {...register('district')}
-                        disabled={!selectedCity}
+                        disabled={!selectedCity || districts.length === 0}
                         className={cn(
                             'block w-full pl-10 pr-4 py-3 border rounded-lg shadow-sm appearance-none',
                             'text-gray-900 bg-white',
@@ -148,7 +144,11 @@ export function LocationStep({ onNext }: LocationStepProps) {
                         )}
                     >
                         <option value="">
-                            {selectedCity ? 'Select a district' : 'First select a city'}
+                            {selectedCity
+                                ? districts.length > 0
+                                    ? 'Select a district'
+                                    : 'No districts available'
+                                : 'First select a city'}
                         </option>
                         {districts.map((district) => (
                             <option key={district} value={district}>
@@ -159,6 +159,9 @@ export function LocationStep({ onNext }: LocationStepProps) {
                 </div>
                 {errors.district && (
                     <p className="text-sm text-red-600">{errors.district.message}</p>
+                )}
+                {selectedCity && districts.length > 0 && (
+                    <p className="text-xs text-gray-500">{districts.length} districts in {selectedCity}</p>
                 )}
             </div>
 
@@ -177,7 +180,7 @@ export function LocationStep({ onNext }: LocationStepProps) {
                         'focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500',
                         'transition-colors duration-200 border-gray-300'
                     )}
-                    placeholder="e.g. Fenerbahce Mahallesi"
+                    placeholder="e.g. Fenerbahçe Mahallesi"
                 />
             </div>
 
